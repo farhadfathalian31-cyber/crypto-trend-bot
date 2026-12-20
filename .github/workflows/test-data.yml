@@ -1,0 +1,33 @@
+name: test-data
+on: workflow_dispatch
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: check data sources
+        run: |
+          python3 - <<'PY'
+          import json, time, urllib.request
+          from datetime import datetime, timezone
+          def get(url):
+              req = urllib.request.Request(url, headers={"User-Agent": "trend-test/1.0"})
+              with urllib.request.urlopen(req, timeout=20) as r:
+                  return json.load(r)
+          def day(t):
+              return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d")
+          now = int(time.time())
+          def kraken(pair):
+              d = get("https://api.kraken.com/0/public/OHLC?pair=%s&interval=1440" % pair)
+              rows = [v for k, v in d["result"].items() if k != "last"][0]
+              print("kraken", pair, "candles=%d" % len(rows), day(rows[0][0]), "->", day(rows[-1][0]), "last close", rows[-1][4])
+          def wallex(sym):
+              d = get("https://api.wallex.ir/v1/udf/history?symbol=%s&resolution=D&from=%d&to=%d" % (sym, now - 1500 * 86400, now))
+              t, c = d.get("t") or [], d.get("c") or []
+              print("wallex", sym, "status=%s" % d.get("s"), "candles=%d" % len(t), (day(t[0]) + " -> " + day(t[-1]) + " last close " + str(c[-1])) if t else "")
+          for name, fn, arg in [("kraken XRP", kraken, "XRPUSD"), ("kraken PAXG", kraken, "PAXGUSD"),
+                                ("wallex XRP", wallex, "XRPUSDT"), ("wallex PAXG", wallex, "PAXGUSDT")]:
+              try:
+                  fn(arg)
+              except Exception as e:
+                  print(name, "ERROR", type(e).__name__, getattr(e, "code", ""), str(e)[:80])
+          PY
